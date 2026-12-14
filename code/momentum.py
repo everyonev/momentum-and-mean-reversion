@@ -1,5 +1,6 @@
 import pandas as pd
-
+import returns
+import matplotlib.pyplot as plt
 
 def load_prices():
     # index_col = 0 makes the first column, the dates, the row index instead of an ordinary column. Each row then is a date, and each column is one ETF's price.
@@ -35,3 +36,49 @@ w = w.div(w.sum(axis=1).replace(0, float("nan")), axis=0).fillna(0)
 #.fillna(0) puts you in cash for the days before the first signal, during the first 12 months of warm-up.
 
 w = w.reindex(px.index).ffill().fillna(0) 
+
+
+def run(w,bps = 0.0):
+    """
+    Daily NET return of a strategy, given its target weights.
+
+    INPUTS
+      w   : DataFrame (dates x ETFs) of weights decided at each day's CLOSE,
+            already held between rebalances (output of the weights step).
+            w[i,t] = fraction of wealth in ETF i, decided with prices up to t.
+      bps : trading cost per unit of turnover, in basis points
+            (1 bp = 0.01% = 1e-4). 0 = frictionless.
+
+    STEPS (i = ETF, t = day, r[i,t] = P[i,t]/P[i,t-1] - 1)
+      1. w_eff[i,t] = w[i,t-1]                       w.shift(1)
+         Weights decided at close t-1 are what we HOLD during day t.
+         w[t] uses the close of t, which also ends r[t], so using w[t]
+         against r[t] would be look-ahead bias.
+         .reindex(rets.index): align rows with the returns.
+         .fillna(0): no position (cash) where nothing is known yet.
+
+      2. gross[t] = sum_i w_eff[i,t] * r[i,t]
+         Portfolio return before costs (weighted average of ETF returns).
+
+      3. TO[t] = sum_i |w_eff[i,t] - w_eff[i,t-1]|
+         Fraction of the portfolio traded. 0 except on the day after a
+         rebalance; ranges from 0 to 2 (a full switch sells 1 and buys 1).
+         Computed on w_eff, so the cost of trading at close t-1 is
+         charged on day t, the same day the new weights start earning.
+
+      4. net[t] = gross[t] - (bps / 1e4) * TO[t]
+         Linear cost: (cost per euro traded) x (share of wealth traded).
+         /1e4 because bps -> % is /100 and % -> decimal is /100.
+
+    RETURNS
+      Series of daily net returns. Wealth: (1 + run(w, bps)).cumprod()
+    """
+    rets = returns.returns()
+    w_eff = w.shift(1).reindex(rets.index).fillna(0)
+    gross = (w_eff * rets).sum(axis=1)
+    turnover = w_eff.diff().abs().sum(axis=1) 
+    return gross - turnover * bps / 1e4 
+
+net0 = run(w, bps=0)
+(1 + net0).cumprod().plot()
+plt.show()
