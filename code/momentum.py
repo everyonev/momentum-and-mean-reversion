@@ -79,6 +79,34 @@ def run(w,bps = 0.0):
     turnover = w_eff.diff().abs().sum(axis=1) 
     return gross - turnover * bps / 1e4 
 
-net0 = run(w, bps=0)
-(1 + net0).cumprod().plot()
-plt.show()
+
+#for bps in [0, 10, 20, 30]:
+    #r = run(w, bps)
+    #(1 + r).cumprod().plot(label=f"{bps} bps")
+#plt.legend()
+#plt.show()
+
+def stats(r, rf=0.0):
+    """
+    Performance summary of a daily return series r (e.g. output of run()).
+    rf = annual risk-free rate as a decimal (0.05 = 5%), assumed constant.
+
+    CAGR   = V_T^(252/T) - 1, V_T = prod(1 + r_t)   constant yearly growth rate
+    Vol    = std(r) * sqrt(252)                     annualised volatility
+    Sharpe = (mean(r) - rf/252) / std(r) * sqrt(252) excess return per unit of risk
+    MaxDD  = min_t (V_t / max_{s<=t} V_s - 1)       worst peak-to-trough loss (<= 0)
+
+    sqrt(252): means scale with T, std with sqrt(T) (independent days).
+    """
+    ann = 252
+    cagr = (1 + r).prod() ** (ann / len(r)) - 1
+    vol = r.std() * ann**0.5
+    sharpe = (r.mean() - rf/ann) / r.std() * ann**0.5
+    cum = (1 + r).cumprod()
+    mdd = (cum / cum.cummax() - 1).min()
+    return dict(CAGR=cagr, Vol=vol, Sharpe=sharpe, MaxDD=mdd)
+
+
+rets = returns.returns()
+
+print(pd.DataFrame({"mom_10bps": stats(run(w, 10)), "SPY": stats(rets["SPY"]), "AVG": stats(rets.mean(axis=1))}).round(3),)
