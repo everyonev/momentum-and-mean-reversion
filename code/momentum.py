@@ -1,6 +1,7 @@
 import pandas as pd
 import returns
 import matplotlib.pyplot as plt
+import numpy as np
 
 def load_prices():
     # index_col = 0 makes the first column, the dates, the row index instead of an ordinary column. Each row then is a date, and each column is one ETF's price.
@@ -10,10 +11,12 @@ def load_prices():
 
 px = load_prices()
 
-
+S = 21
+M = 6
+L = S*M
 #12-1 signal: the return over the past 12 months, skipping the most recent month. The skipped month avoids short-term reversal noise. One month is about 21 trading days and 12 months about 252.
 #Hold an ETF (equal weight among those held) if its signal is positive, otherwise hold cash for that slot.
-mom = px.shift(21)/px.shift(252) - 1
+mom = px.shift(S)/px.shift(L) - 1
 
 #Rebalance once a month, on the last trading day of each month
 #groupby groups the rows by a label, the label being px.index.to_period(), which basically removes the days and keeps only the last day of the month as the representative (tail(1))
@@ -109,4 +112,39 @@ def stats(r, rf=0.0):
 
 rets = returns.returns()
 
-print(pd.DataFrame({"mom_10bps": stats(run(w, 10)), "SPY": stats(rets["SPY"]), "AVG": stats(rets.mean(axis=1))}).round(3),)
+#print(pd.DataFrame({"mom_10bps": stats(run(w, 10)), "SPY": stats(rets["SPY"]), "AVG": stats(rets.mean(axis=1))}).round(3),)
+
+
+
+
+# ---------------------------------------------------------------
+# Strategy = rule with parameters  theta = (L, S, freq),  cost c fixed.
+#   w_tau = f_theta(prices up to tau)   -> weights still update monthly
+#
+# Split time:  D = 2007..2016 (design),  T = 2017..today (test)
+#   theta* = argmax_{theta in Theta} SR_D(theta)
+#            chosen on D ONLY; Theta = every variant tried (log it).
+#            Main result: standard 12-1 rule.
+#   SR_T(theta*) computed ONCE with theta* frozen.
+#
+# Why: the best of many tries on D is optimistically biased
+#   (E[SR_D(theta*)] >= true SR). T took no part in the choice,
+#   so SR_T(theta*) is an honest estimate. Changing theta after
+#   seeing T makes T part of the design and destroys the check.
+#
+# Weights are computed on the full history so the 12-month
+# lookback is warmed up in Jan 2017. That's not look-ahead,
+# because w_tau uses only prices <= tau.
+# ---------------------------------------------------------------
+#cut = "2016-12-31"
+#r = run(w, 10)
+#print(pd.DataFrame({"design": stats(r.loc[:cut]), "test": stats(r.loc[cut:])}).round(3))
+
+rf_annual = 0.01
+
+m  = (1 + run(w, 10).loc["2008":]).resample("ME").prod() - 1         #starts at 2008 because I need a year of past prices to compute the signal
+ex = m - rf_annual / 12
+rng = np.random.default_rng(0)                          # seed: reproducible
+samples = rng.choice(ex.values, size=(5000, len(ex)))   # 5000 x N
+sh = samples.mean(axis=1) / samples.std(axis=1, ddof=1) * 12**0.5
+print(np.percentile(sh, [5, 50, 95]).round(2))

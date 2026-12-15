@@ -30,3 +30,5 @@ cor = correlationMatrix(rets)
 
 #cum.plot(figsize=(10, 5), logy=True)
 #plt.show()
+
+
